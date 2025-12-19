@@ -1,0 +1,104 @@
+<?php
+/**
+ * create.php - Create new event
+ * Database: journaling
+ */
+
+header('Content-Type: application/json');
+
+// Database connection
+$host = 'localhost';
+$dbname = 'journaling';
+$username = 'root';
+$password = '';
+
+try {
+    $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8mb4", $username, $password);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+} catch(PDOException $e) {
+    die(json_encode([
+        'success' => false, 
+        'message' => 'Database connection failed: ' . $e->getMessage()
+    ]));
+}
+
+// Get POST data
+$day = $_POST['day'] ?? '';
+$time = $_POST['time'] ?? '';
+$title = $_POST['title'] ?? '';
+$property_id = $_POST['property_id'] ?? null;
+$description = $_POST['description'] ?? '';
+
+// Validate required fields
+if (empty($day) || empty($time) || empty($title) || empty($property_id)) {
+    echo json_encode([
+        'success' => false, 
+        'message' => 'Semua field wajib diisi (day, time, title, property_id)'
+    ]);
+    exit;
+}
+
+// Convert day and time to datetime
+function convertToDatetime($day, $time) {
+    $day_map = [
+        'senin' => 'Monday',
+        'selasa' => 'Tuesday',
+        'rabu' => 'Wednesday',
+        'kamis' => 'Thursday',
+        'jumat' => 'Friday',
+        'sabtu' => 'Saturday',
+        'minggu' => 'Sunday'
+    ];
+    
+    $english_day = $day_map[strtolower($day)] ?? 'Monday';
+    
+    // Get next occurrence of this day
+    $date = new DateTime('now');
+    $current_day = $date->format('l');
+    
+    // If today is the target day, use today
+    if ($current_day !== $english_day) {
+        $date->modify("next $english_day");
+    }
+    
+    $datetime = $date->format('Y-m-d') . ' ' . $time . ':00';
+    
+    return $datetime;
+}
+
+$start_datetime = convertToDatetime($day, $time);
+$end_datetime = date('Y-m-d H:i:s', strtotime($start_datetime . ' +1 hour')); // Default 1 hour duration
+
+try {
+    // Insert new event
+    $stmt = $pdo->prepare("
+        INSERT INTO events (property_id, title, start_datetime, end_datetime, description, created_at)
+        VALUES (?, ?, ?, ?, ?, NOW())
+    ");
+    
+    $stmt->execute([$property_id, $title, $start_datetime, $end_datetime, $description]);
+    
+    $new_id = $pdo->lastInsertId();
+    
+    echo json_encode([
+        'success' => true, 
+        'message' => 'Event berhasil dibuat',
+        'id' => $new_id,
+        'data' => [
+            'id' => $new_id,
+            'day' => $day,
+            'time' => $time,
+            'title' => $title,
+            'property_id' => $property_id,
+            'start_datetime' => $start_datetime,
+            'end_datetime' => $end_datetime
+        ]
+    ]);
+    
+} catch(PDOException $e) {
+    echo json_encode([
+        'success' => false, 
+        'message' => 'Error creating event: ' . $e->getMessage()
+    ]);
+}
+?>

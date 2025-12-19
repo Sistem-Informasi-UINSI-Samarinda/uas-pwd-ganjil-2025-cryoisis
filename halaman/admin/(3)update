@@ -1,0 +1,227 @@
+/**
+ * kalender.js - Calendar with folder structure support
+ * Communicates with: halaman/admin/create.php, read.php, update.php, delete.php
+ * Database: journaling
+ */
+
+// Modal elements
+const modal = document.getElementById('eventModal');
+const modalTitle = document.getElementById('modalTitle');
+const timeInfo = document.getElementById('timeInfo');
+const eventForm = document.getElementById('eventForm');
+const deleteBtn = document.getElementById('deleteBtn');
+
+// Form elements
+const eventIdInput = document.getElementById('eventId');
+const eventDayInput = document.getElementById('eventDay');
+const eventTimeInput = document.getElementById('eventTime');
+const eventTitleInput = document.getElementById('eventTitle');
+const propertySelect = document.getElementById('propertySelect');
+const eventDescription = document.getElementById('eventDescription');
+
+// API Base Path - Adjust this based on your HTML file location
+const API_BASE = 'halaman/admin/';
+
+// Utility functions
+const showModal = () => modal.style.display = 'block';
+const hideModal = () => modal.style.display = 'none';
+const capitalizeFirst = str => str.charAt(0).toUpperCase() + str.slice(1);
+
+// Handle cell click
+document.querySelectorAll('.kotak').forEach(cell => {
+    cell.addEventListener('click', () => {
+        const { day, time, eventId } = cell.dataset;
+        if (eventId) {
+            openEditModal(cell, day, time, eventId);
+        } else {
+            openAddModal(day, time);
+        }
+    });
+});
+
+/**
+ * Open modal for adding new event
+ */
+function openAddModal(day, time) {
+    modalTitle.textContent = 'Tambah Event Baru';
+    timeInfo.textContent = `Hari: ${capitalizeFirst(day)} | Waktu: ${time}`;
+    deleteBtn.style.display = 'none';
+    eventForm.reset();
+
+    eventIdInput.value = '';
+    eventDayInput.value = day;
+    eventTimeInput.value = time;
+
+    showModal();
+}
+
+/**
+ * Open modal for editing existing event
+ */
+function openEditModal(cell, day, time, eventId) {
+    modalTitle.textContent = 'Edit Event';
+    timeInfo.textContent = `Hari: ${capitalizeFirst(day)} | Waktu: ${time}`;
+    deleteBtn.style.display = 'inline-block';
+
+    eventIdInput.value = eventId;
+    eventDayInput.value = day;
+    eventTimeInput.value = time;
+    eventTitleInput.value = cell.textContent;
+
+    showModal();
+}
+
+// Close modal handlers
+document.querySelectorAll('.close').forEach(btn => btn.addEventListener('click', hideModal));
+window.addEventListener('click', e => { if (e.target === modal) hideModal(); });
+
+/**
+ * CREATE or UPDATE event
+ * Routes to create.php or update.php based on whether event ID exists
+ */
+eventForm.addEventListener('submit', e => {
+    e.preventDefault();
+
+    const isUpdate = eventIdInput.value !== '';
+    const endpoint = API_BASE + (isUpdate ? 'update.php' : 'create.php');
+    
+    const formData = new FormData();
+    formData.append('id', eventIdInput.value);
+    formData.append('day', eventDayInput.value);
+    formData.append('time', eventTimeInput.value);
+    formData.append('title', eventTitleInput.value);
+    formData.append('property_id', propertySelect.value);
+    formData.append('description', eventDescription.value);
+
+    fetch(endpoint, { 
+        method: 'POST', 
+        body: formData 
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.success) {
+            // Update the cell in the calendar
+            const cell = document.querySelector(
+                `td[data-day="${eventDayInput.value}"][data-time="${eventTimeInput.value}"]`
+            );
+            
+            if (cell) {
+                cell.textContent = eventTitleInput.value;
+                cell.classList.add('filled');
+                cell.dataset.eventId = data.id;
+            }
+            
+            alert(data.message);
+            hideModal();
+            
+            // Reload events to ensure data is synced
+            loadEvents();
+        } else {
+            alert('Error: ' + data.message);
+        }
+    })
+    .catch(err => {
+        console.error('Save error:', err);
+        alert('Terjadi kesalahan saat menyimpan event');
+    });
+});
+
+/**
+ * DELETE event
+ * Communicates with halaman/admin/delete.php
+ */
+deleteBtn.addEventListener('click', () => {
+    if (!confirm('Yakin ingin menghapus event ini?')) return;
+
+    const eventId = eventIdInput.value;
+    const day = eventDayInput.value;
+    const time = eventTimeInput.value;
+
+    const formData = new FormData();
+    formData.append('id', eventId);
+
+    fetch(API_BASE + 'delete.php', { 
+        method: 'POST', 
+        body: formData 
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.success) {
+            // Clear the cell in the calendar
+            const cell = document.querySelector(
+                `td[data-day="${day}"][data-time="${time}"]`
+            );
+            
+            if (cell) {
+                cell.textContent = '';
+                cell.classList.remove('filled');
+                delete cell.dataset.eventId;
+                cell.style.background = ''; // Reset background color
+            }
+            
+            alert(data.message);
+            hideModal();
+        } else {
+            alert('Error: ' + data.message);
+        }
+    })
+    .catch(err => {
+        console.error('Delete error:', err);
+        alert('Terjadi kesalahan saat menghapus event');
+    });
+});
+
+/**
+ * READ/LOAD all events
+ * Communicates with halaman/admin/read.php
+ */
+function loadEvents() {
+    fetch(API_BASE + 'read.php')
+        .then(res => res.json())
+        .then(data => {
+            if (data.success && data.events) {
+                // Clear all filled cells first
+                document.querySelectorAll('.kotak.filled').forEach(cell => {
+                    cell.textContent = '';
+                    cell.classList.remove('filled');
+                    delete cell.dataset.eventId;
+                    cell.style.background = '';
+                });
+                
+                // Populate calendar with events
+                data.events.forEach(event => {
+                    const cell = document.querySelector(
+                        `td[data-day="${event.day}"][data-time="${event.time}"]`
+                    );
+                    
+                    if (cell) {
+                        cell.textContent = event.title;
+                        cell.classList.add('filled');
+                        cell.dataset.eventId = event.id;
+                        
+                        // Apply property color if available
+                        if (event.property_color) {
+                            cell.style.background = event.property_color;
+                        }
+                    }
+                });
+                
+                console.log(`✅ Loaded ${data.count} events from database`);
+            }
+        })
+        .catch(err => {
+            console.error('❌ Load error:', err);
+            alert('Terjadi kesalahan saat memuat events');
+        });
+}
+
+/**
+ * Load events when page loads
+ */
+window.addEventListener('DOMContentLoaded', loadEvents);
+
+/**
+ * Optional: Auto-refresh events every 30 seconds
+ * Uncomment to enable
+ */
+// setInterval(loadEvents, 30000);

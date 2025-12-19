@@ -1,0 +1,57 @@
+<?php
+/**
+ * halaman/admin/delete.php - Delete event
+ * Database: journaling
+ */
+
+// Include database config (go up 2 levels)
+require_once '../../database/config.php';
+
+header('Content-Type: application/json');
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: POST');
+header('Access-Control-Allow-Headers: Content-Type');
+
+// Get database connection
+$pdo = getDbConnection();
+
+// Get POST data
+$id = $_POST['id'] ?? null;
+
+// Validate required fields
+if (empty($id)) {
+    sendJsonResponse(false, 'Event ID is required');
+}
+
+try {
+    // Check if event exists and get its details before deleting
+    $check_stmt = $pdo->prepare("
+        SELECT e.*, p.name as property_name 
+        FROM events e
+        LEFT JOIN properties p ON e.property_id = p.id
+        WHERE e.id = ?
+    ");
+    $check_stmt->execute([$id]);
+    $event = $check_stmt->fetch(PDO::FETCH_ASSOC);
+    
+    if (!$event) {
+        sendJsonResponse(false, 'Event tidak ditemukan');
+    }
+    
+    // Delete event
+    $stmt = $pdo->prepare("DELETE FROM events WHERE id = ?");
+    $stmt->execute([$id]);
+    
+    sendJsonResponse(true, 'Event berhasil dihapus', [
+        'deleted_event' => [
+            'id' => $event['id'],
+            'title' => $event['title'],
+            'property_name' => $event['property_name'],
+            'start_datetime' => $event['start_datetime']
+        ]
+    ]);
+    
+} catch(PDOException $e) {
+    sendJsonResponse(false, 'Error deleting event: ' . $e->getMessage());
+}
+?>
