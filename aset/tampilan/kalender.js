@@ -26,3 +26,7 @@ document.querySelectorAll('.kotak').forEach(cell => {
     openpopup();
   });
 });
+
+document.querySelectorAll('.close').forEach(btn => {
+    btn.addEventListener('click', closepopup);
+});
